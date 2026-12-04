@@ -10,7 +10,7 @@ typealias AnyHashable = Hashable
 
 /// Map Swift's `hashValue` to Kotlin's `hashCode()`.
 val Any.hashValue: Int
-    get() = hashCode()
+    get() = swiftEquatableHash(this)
 
 /// Kotlin representation of `Swift.Hasher`.
 class Hasher {
@@ -24,7 +24,7 @@ class Hasher {
 
     companion object {
         fun combine(result: Int, value: Any?): Int {
-            return result * 17 + (value?.hashCode() ?: 0)
+            return result * 17 + swiftEquatableHash(value)
         }
     }
 }

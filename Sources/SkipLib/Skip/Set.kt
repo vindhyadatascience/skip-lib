@@ -3,7 +3,7 @@ package skip.lib
 
 /// Create a set with the given content.
 fun <Element> setOf(vararg elements: Element): Set<Element> {
-    val storage = LinkedHashSet<Element>()
+    val storage = CanonicalSetStorage<Element>()
     for (element in elements) {
         storage.add(element.sref())
     }
@@ -14,7 +14,7 @@ fun <Element> setOf(vararg elements: Element): Set<Element> {
 ///
 /// We can't make this a true constructor because Kotlin doesn't have enough information to infer the element type.
 fun Set(string: String): Set<Char> {
-    val storage = LinkedHashSet<Char>()
+    val storage = CanonicalSetStorage<Char>()
     for (c in string) {
         storage.add(c)
     }
@@ -28,11 +28,11 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
     // We attempt to avoid copying when possible. This may involve sharing storage. When storage is
     // shared, we copy on write and rely on our sharing partners to do the same
     private var isStorageShared = false
-    internal var storage: LinkedHashSet<Element>
-    internal val mutableStorage: LinkedHashSet<Element>
+    private var storage: CanonicalSetStorage<Element>
+    private val mutableStorage: CanonicalSetStorage<Element>
         get() {
             if (isStorageShared) {
-                storage = LinkedHashSet(storage)
+                storage = CanonicalSetStorage(storage)
                 isStorageShared = false
             }
             return storage
@@ -50,7 +50,7 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
     override fun didMutateStorage() = didmutate()
 
     constructor(minimumCapacity: Int = 0) {
-        storage = LinkedHashSet()
+        storage = CanonicalSetStorage()
     }
 
     constructor(collection: Sequence<Element>, nocopy: Boolean = false) {
@@ -60,17 +60,20 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
             collection.isStorageShared = true
             isStorageShared = true
         } else {
-            storage = LinkedHashSet()
+            storage = CanonicalSetStorage()
             storage.addAll(collection)
         }
     }
 
     constructor(collection: Iterable<Element>, nocopy: Boolean = false, shared: Boolean = false) {
-        if (nocopy && collection is LinkedHashSet<Element>) {
+        if (nocopy && collection is CanonicalSetStorage<Element>) {
             storage = collection
             isStorageShared = shared
         } else {
-            storage = LinkedHashSet()
+            // `nocopy` is an interop hint, not a promise to adopt arbitrary Kotlin storage.
+            // A foreign MutableSet cannot retrieve its canonical equal member, so import it
+            // into our store. As before, nocopy suppresses element/deep conversions.
+            storage = CanonicalSetStorage()
             if (nocopy) {
                 storage.addAll(collection)
             } else {
@@ -87,19 +90,24 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
         get() = count == 0
 
     fun union(other: Sequence<Element>): Set<Element> {
-        val union = storage.union(other.iterable)
-        return Set(union, nocopy = true)
+        val result = Set(this, nocopy = true)
+        result.formUnion(other)
+        return result
     }
 
     fun intersection(other: Sequence<Element>): Set<Element> {
-        val intersection = storage.intersect(other.iterable)
-        return Set(intersection, nocopy = true)
+        val result = Set(this, nocopy = true)
+        result.formIntersection(other)
+        return result
     }
 
     fun symmetricDifference(other: Sequence<Element>): Set<Element> {
         val ret = Set(other)
         for (element in storage) {
-            if (ret.remove(element) == null) {
+            // A stored null member is distinct from absence even though remove returns null.
+            if (ret.contains(element)) {
+                ret.remove(element)
+            } else {
                 ret.insert(element)
             }
         }
@@ -107,20 +115,29 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
     }
 
     fun formUnion(other: Sequence<Element>) {
+        // IEEE NaN is not a duplicate of itself, so even a self-union can insert members.
+        // Snapshot that alias before changing the map being iterated.
+        val elements = if (other === this) CanonicalSetStorage(storage) else other.iterable
         willmutate()
-        other.iterable.forEach { mutableStorage.add(it.sref()) }
+        elements.forEach { mutableStorage.add(it.sref()) }
         didmutate()
     }
 
     fun formIntersection(other: Sequence<Element>) {
+        // Snapshot before mutating: the other sequence may be this set or share its storage.
+        val retained = CanonicalSetStorage(other.iterable)
         willmutate()
-        other.iterable.forEach { mutableStorage.remove(it) }
+        val iterator = mutableStorage.iterator()
+        while (iterator.hasNext()) {
+            if (!retained.contains(iterator.next())) iterator.remove()
+        }
         didmutate()
     }
 
     fun formSymmetricDifference(other: Sequence<Element>) {
+        val elements = CanonicalSetStorage(other.iterable)
         willmutate()
-        for (element in other.iterable) {
+        for (element in elements) {
             if (!mutableStorage.remove(element)) {
                 mutableStorage.add(element.sref())
             }
@@ -129,8 +146,9 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
     }
 
     fun subtracting(other: Sequence<Element>): Set<Element> {
-        val subtraction = storage.subtract(other.iterable)
-        return Set(subtraction, nocopy = true)
+        val result = Set(this, nocopy = true)
+        result.subtract(other)
+        return result
     }
 
     fun isSubset(of: Sequence<Element>): Boolean {
@@ -162,7 +180,12 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
 
     fun subtract(other: Sequence<Element>) {
         willmutate()
-        mutableStorage.removeAll(other.iterable)
+        // Explicit lookups avoid Kotlin bulk-operation paths that use boxed JVM equality.
+        val removed = CanonicalSetStorage(other.iterable)
+        val iterator = mutableStorage.iterator()
+        while (iterator.hasNext()) {
+            if (removed.contains(iterator.next())) iterator.remove()
+        }
         didmutate()
     }
 
@@ -181,10 +204,12 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
     override fun intersection(other: Set<Element>): Set<Element> = intersection(other as Sequence<Element>)
     override fun symmetricDifference(other: Set<Element>): Set<Element> = symmetricDifference(other as Sequence<Element>)
 
+    // VDS fork: both membership and the canonical equal member use hash lookups. With ordinary
+    // hashes these operations have expected O(1) cost on unshared storage, including custom
+    // structs/classes whose equality ignores fields or identity. Copy-on-write is unchanged.
     override fun insert(element: Element): Tuple2<Boolean, Element> {
-        val indexOf = storage.indexOf(element)
-        if (indexOf != -1) {
-            return Tuple2(false, storage.elementAt(indexOf))
+        if (storage.contains(element)) {
+            return Tuple2(false, storedMember(element))
         }
         willmutate()
         mutableStorage.add(element.sref())
@@ -194,12 +219,11 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
 
     override fun remove(element: Element): Element? {
         willmutate()
-        val index = storage.indexOf(element)
         val ret: Element?
-        if (index == -1) {
+        if (!storage.contains(element)) {
             ret = null
         } else {
-            ret = storage.elementAt(index)
+            ret = storedMember(element)
             mutableStorage.remove(element)
         }
         didmutate()
@@ -208,17 +232,22 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
 
     override fun update(with: Element): Element? {
         willmutate()
-        val index = storage.indexOf(with)
         val ret: Element?
-        if (index == -1) {
+        if (!storage.contains(with)) {
             ret = null
         } else {
-            ret = storage.elementAt(index)
+            ret = storedMember(with)
             mutableStorage.remove(with)
         }
         mutableStorage.add(with.sref())
         didmutate()
         return ret
+    }
+
+    /// The member equal to `element`, which the caller has checked is in the set. The backing
+    /// map retains the first member itself as its value, not just its equal key.
+    private fun storedMember(element: Element): Element {
+        return storage.member(element)
     }
 
     override fun formUnion(other: Set<Element>) = formUnion(other as Sequence<Element>)
@@ -268,4 +297,51 @@ class Set<Element>: Collection<Element>, SetAlgebra<Set<Element>, Element>, Muta
 
     companion object {
     }
+}
+
+/// A single source of truth for membership, iteration and the canonical stored member.
+/// Keeping a second lookup index next to a LinkedHashSet would let iterator removal, bulk
+/// collection operations or the Kotlin MutableSet view silently invalidate that index.
+/// AbstractMutableSet routes those operations through this adapter and its map iterator.
+private class CanonicalSetStorage<Element> : AbstractMutableSet<Element> {
+    private val members = SwiftHashableMap<Element, Element>()
+
+    constructor() : super()
+
+    constructor(elements: Iterable<Element>) : this() {
+        addAll(elements)
+    }
+
+    override val size: Int
+        get() = members.size
+
+    override fun contains(element: Element): Boolean = members.containsKey(element)
+
+    fun member(element: Element): Element = members.getValue(element)
+
+    override fun add(element: Element): Boolean {
+        // A present nullable member has a null value too; testing get() alone loses it.
+        if (members.containsKey(element)) {
+            return false
+        }
+        members[element] = element
+        return true
+    }
+
+    override fun remove(element: Element): Boolean {
+        if (!members.containsKey(element)) {
+            return false
+        }
+        members.remove(element)
+        return true
+    }
+
+    override fun clear() = members.clear()
+
+    override fun removeAll(elements: kotlin.collections.Collection<Element>): Boolean = members.keys.removeAll(elements)
+    override fun retainAll(elements: kotlin.collections.Collection<Element>): Boolean = members.keys.retainAll(elements)
+
+    override fun iterator(): MutableIterator<Element> = members.values.iterator()
+
+    override fun hashCode(): Int = members.keys.sumOf { swiftEquatableHash(it) }
 }
