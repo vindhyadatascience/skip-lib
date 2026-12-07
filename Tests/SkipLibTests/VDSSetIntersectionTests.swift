@@ -1,5 +1,4 @@
 // Copyright 2026 Vindhya Data Science
-// SPDX-License-Identifier: MPL-2.0
 import Testing
 
 /// Same assertions run against native Swift Set and the transpiled SkipLib implementation.

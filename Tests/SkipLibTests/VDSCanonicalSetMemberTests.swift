@@ -1,5 +1,4 @@
 // Copyright 2026 Vindhya Data Science
-// SPDX-License-Identifier: MPL-2.0
 import Testing
 
 /// RNABrowser-fiea.15: retrieving an equal custom member must use its hash lookup, not

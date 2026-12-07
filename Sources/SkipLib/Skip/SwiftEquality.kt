@@ -1,5 +1,4 @@
 // Copyright 2026 Skip
-// SPDX-License-Identifier: MPL-2.0
 package skip.lib
 
 /// Swift floating-point Equatable uses IEEE equality, including through generic/optional values.

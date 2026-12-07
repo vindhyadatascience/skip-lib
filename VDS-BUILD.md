@@ -50,3 +50,8 @@ Tests run (2026-12-06, Mac Pro, under `/usr/bin/lockf` heavy lock, DEVELOPER_DIR
   vindhyadatascience mirrors, and a Package.resolved pinning skip 2e3f8365 (1.9.20-vds.1) and skip-unit f3d12211
   (1.7.2-vds.3). Without these, SwiftPM resolves upstream skip 1.9.24, and the CompilerGapRuntimeTests.swift
   transpile fails ("Skip cannot translate ..."). The tag 1.4.4-vds.7 fails the same way under upstream pins.
+
+## Licence (RNABrowser-58ug phase 2)
+Our patches follow upstream's Apache-2.0 licence: removed the `SPDX-License-Identifier` line (MPL-2.0 on SwiftEquality.kt and the
+VDS*/TaskFailureLogging tests; LGPL-3.0-only on the two CompilerGap test files) from every file our patches added.
+`swift test`: 0 failures; JVM run 267 tests, 267 passed.

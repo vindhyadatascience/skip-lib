@@ -1,5 +1,4 @@
 // Copyright 2026 Vindhya Data Science
-// SPDX-License-Identifier: MPL-2.0
 import Testing
 
 /// Read-only wrapper copies may share an array; an ephemeral scalar read must not

@@ -1,5 +1,4 @@
 // Copyright 2026 Vindhya Data Science
-// SPDX-License-Identifier: LGPL-3.0-only
 import Testing
 
 @Suite struct CompilerGapSwiftTestingTests {

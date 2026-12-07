@@ -1,5 +1,4 @@
 // Copyright 2026 Vindhya Data Science
-// SPDX-License-Identifier: MPL-2.0
 import Testing
 
 /// VDS fork (vds.1): Set.insert/remove/update use hash lookups, and Array.last indexes the backing
