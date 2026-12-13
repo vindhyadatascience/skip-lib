@@ -112,10 +112,13 @@ class Array<Element>: RandomAccessCollection<Element>, RangeReplaceableCollectio
     }
 
     operator fun get(position: Int): Element {
-        // Re-set this index if the returned MutableStruct reference is mutated
-        return collection.elementAt(position).sref({
-            set(position, it)
-        })
+        // Fast path for non-MutableStruct elements (primitives, Strings, classes, immutable structs):
+        // read directly from the backing List without allocating a setter closure per read.
+        val element = (_mutableList ?: _collection!!)[position]
+        if (element is MutableStruct) {
+            return element.sref { set(position, it) }
+        }
+        return element
     }
 
     override fun equals(other: Any?): Boolean {
