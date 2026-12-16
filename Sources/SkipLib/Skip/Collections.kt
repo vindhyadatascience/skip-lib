@@ -525,7 +525,9 @@ internal fun <Element> Collection<Element>.transformMutableCollectionAsList(oper
 /// - Warning: This means that you cannot access positional entries in a `Dictionary<Int, *>` because we'll return
 /// the value for the `Int` key instead
 operator fun <Element> Collection<Element>.get(position: Int): Element {
-    return collection.elementAt(position).sref()
+    val c = collection
+    val element = if (c is List<Element>) c[position] else c.elementAt(position)
+    return if (element is MutableStruct) element.sref() else element
 }
 
 /// Kotlin representation of `Swift.BidirectionalCollection`.
@@ -548,7 +550,10 @@ interface BidirectionalCollection<Element>: Collection<Element>, MutableListStor
     }
 
     val last: Element?
-        get() = if (isEmpty) null else elementAt(effectiveStorageEndIndex - 1).sref()
+        // VDS fork (vds.1): index the backing collection (O(1) for a list), as `first` does. The
+        // unqualified elementAt() was Kotlin's Iterable.elementAt over this sequence's sref'ing
+        // iterator: a walk that copied every struct element on the way.
+        get() = if (isEmpty) null else collection.elementAt(effectiveStorageEndIndex - 1).sref()
 
     fun lastIndex(of: Element): Int? {
         val lastIndex = collection.lastIndexOf(of)

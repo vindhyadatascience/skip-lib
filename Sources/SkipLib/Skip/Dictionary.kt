@@ -57,11 +57,6 @@ class Dictionary<K, V>: Collection<Tuple2<K, V>>, MutableStruct, KotlinConvertin
             storage = (uniqueKeysWithValues as Dictionary<K, V>).storage
             uniqueKeysWithValues.isStorageShared = true
             isStorageShared = true
-        } else if (nocopy && uniqueKeysWithValues is EntryCollection<*, *>) {
-            // Share storage with the given dictionary, marking it as shared in both
-            storage = (uniqueKeysWithValues as EntryCollection<K, V>).dictionary.storage
-            uniqueKeysWithValues.dictionary.isStorageShared = true
-            isStorageShared = true
         } else {
             storage = LinkedHashMap()
             for (entry in uniqueKeysWithValues.iterable) {
@@ -111,10 +106,12 @@ class Dictionary<K, V>: Collection<Tuple2<K, V>>, MutableStruct, KotlinConvertin
     }
 
     operator fun get(key: K): V? {
-        // Re-set this key if the returned MutableStruct reference is mutated
-        return storage[key]?.sref({
-            set(key, it)
-        })
+        // Fast path for non-MutableStruct values: avoid allocating a setter closure per lookup.
+        val value = storage[key]
+        if (value is MutableStruct) {
+            return value.sref { set(key, it) }
+        }
+        return value
     }
 
     operator fun set(key: K, value: V?) {
@@ -128,10 +125,15 @@ class Dictionary<K, V>: Collection<Tuple2<K, V>>, MutableStruct, KotlinConvertin
     }
 
     operator fun get(key: K, default: () -> V): V {
-        // Re-set this key if the returned MutableStruct reference is mutated
-        return get(key) ?: default().sref({
-            set(key, it)
-        })
+        val existing = get(key)
+        if (existing != null) {
+            return existing
+        }
+        val value = default()
+        if (value is MutableStruct) {
+            return value.sref { set(key, it) }
+        }
+        return value
     }
 
     operator fun set(key: K, default: () -> V, value: V?) {

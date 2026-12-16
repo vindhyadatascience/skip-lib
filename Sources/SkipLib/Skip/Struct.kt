@@ -35,8 +35,8 @@ interface MutableStruct {
 fun <T> T.sref(onUpdate: ((T) -> Unit)? = null): T {
     if (this is MutableStruct) {
         val copy = scopy()
-        copy.supdate = {
-            if (onUpdate != null) {
+        if (onUpdate != null) {
+            copy.supdate = {
                 onUpdate(it as T)
             }
         }
